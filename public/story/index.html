@@ -4422,6 +4422,56 @@ function pumpPrefetch() {
   }
 }
 
+/* 整集预载：开播后把本集剩下的段落逐段下载成本地 Blob，换段时直接读内存，
+   播放过程完全不碰网络。这是“不卡停”的关键——不是把等待缩短，而是取消等待。
+   下载失败就继续用原 URL，最差退化成原来的行为。 */
+const blobCache = new Map();   // 原始 src -> Blob URL
+let blobKey = '';              // 当前正在预载的「故事id@播放批次」
+let blobStoryId = '';          // 当前已缓存的是哪一集
+
+function blobSrcOf(src) { return blobCache.get(src) || src; }
+
+function clearBlobCache() {
+  blobKey = '';
+  blobCache.forEach(u => { if (u.indexOf('blob:') === 0) URL.revokeObjectURL(u); });
+  blobCache.clear();
+}
+
+async function preloadStoryBlobs(st, sig) {
+  const key = st.id + '@' + sig;
+  if (blobKey === key) return;
+  blobKey = key;
+  const total = st.ps.length + 1;
+  /* 先补后面要播的，再回头补前面的（续播跳到中间时不做无用功） */
+  const order = [];
+  for (let p = paraIdx + 1; p < total; p++) order.push(p);
+  for (let p = 0; p <= paraIdx && p < total; p++) order.push(p);
+  for (let n = 0; n < order.length; n++) {
+    if (ttsSig !== sig || blobKey !== key) return;
+    const src = storySrcOf(st, order[n]);
+    if (blobCache.has(src)) continue;
+    try {
+      const r = await fetch(src, { cache: 'force-cache' });
+      if (!r.ok) continue;
+      const b = await r.blob();
+      if (ttsSig !== sig || blobKey !== key) return;
+      if (b.size < 1024) continue;
+      blobCache.set(src, URL.createObjectURL(b));
+    } catch (e) { /* 单段失败不影响其它段落 */ }
+  }
+}
+
+/* 播放在“换段瞬间”常被浏览器拒绝（还没 canplay / 上一段 play 的 Promise 被中断），
+   以前 catch 掉就静默了，只能等 5 秒守护轮询。这里改成短退避重试。 */
+function kickStu(sig, attempt) {
+  if (mode !== 'story' || ttsSig !== sig || !wantPlay) return;
+  const pr = stu.play();
+  if (pr && pr.catch) pr.catch(() => {
+    if (mode !== 'story' || ttsSig !== sig || !wantPlay || attempt >= 3) return;
+    setTimeout(() => kickStu(sig, attempt + 1), 250 * (attempt + 1));
+  });
+}
+
 function applyStoryMeta(st, i) {
   $('#p-text').style.display = '';
   $('#p-time').style.display = 'none';
@@ -4445,6 +4495,8 @@ async function playStory(i, resume) {
   const sig = ++ttsSig;
   const st = STORIES[i];
   if (!st) return;
+  /* 换集了就把上一集的本地缓冲释放掉（同一集续播则复用） */
+  if (blobStoryId !== st.id) { clearBlobCache(); blobStoryId = st.id; }
   storyIdx = i;
   paraIdx = 0;
   db.lastStory = st.id;
@@ -4491,7 +4543,7 @@ function playStoryPart(sig, p, at) {
   paraIdx = p;
   $('#p-text').textContent = lines[p] || '';
   $('#p-fill').style.width = (p / lines.length * 100) + '%';
-  stu.src = storySrcOf(st, p);
+  stu.src = blobSrcOf(storySrcOf(st, p));
   if (at > 2) {
     stu.addEventListener('loadedmetadata', () => {
       try { stu.currentTime = Math.min(at, Math.max(0, (stu.duration || at) - 0.5)); } catch (e) {}
@@ -4500,12 +4552,12 @@ function playStoryPart(sig, p, at) {
   setVolume(1);
   wantPlay = true;
   startAlive();                 // 息屏后保持“正在放音”，段落切换不被系统冻结
-  stu.play().catch(() => {});
+  kickStu(sig, 0);
   db.storyPos = { i: storyIdx, p: p, t: at > 2 ? at : 0 };
   touchRecent(storyIdx, p, at);
   save();
   const total = st.ps.length + 1;
-  for (let k = p + 1; k < total; k++) prefetchPart(st, k);
+  preloadStoryBlobs(st, sig);      // 后台把整集下载到本地，之后换段零等待
   /* 快讲完时把下一集开头也取好，连载之间不断档 */
   if (p + 3 >= total) {
     const nx = STORIES[storyIdx + 1];
@@ -4529,6 +4581,10 @@ function storyFallback() {
 stu.addEventListener('play', setPlayIcon);
 stu.addEventListener('pause', setPlayIcon);
 stu.addEventListener('error', () => { if (mode === 'story' && stu.getAttribute('src')) storyFallback(); });
+/* 换段后数据一就绪就补一次播放：兜住“play() 早于 canplay 被拒”的情况 */
+stu.addEventListener('canplay', () => {
+  if (mode === 'story' && wantPlay && stu.paused && stu.getAttribute('src')) kickStu(ttsSig, 1);
+});
 stu.addEventListener('timeupdate', () => {
   if (mode !== 'story' || !stu.duration) return;
   const st = STORIES[storyIdx];
@@ -4652,17 +4708,18 @@ function skipBy(sec) {
   }
 }
 
-/* 息屏守护：来电、系统清理等把播放暂停后，只要用户没亲手暂停就自动接上 */
+/* 息屏守护：来电、系统清理等把播放暂停后，只要用户没亲手暂停就自动接上。
+   轮询从 5 秒缩到 1.5 秒，卡停后能很快接回，不会整段静音。 */
 setInterval(() => {
   if (!wantPlay) return;
   if (mode === 'story' && stu.paused && stu.getAttribute('src')) {
     startAlive();
-    stu.play().catch(() => {});
+    kickStu(ttsSig, 1);
   } else if (mode === 'audio' && au.paused && au.getAttribute('src')) {
     startAlive();
     au.play().catch(() => {});
   }
-}, 5000);
+}, 1500);
 
 $('#p-play').addEventListener('click', togglePlay);
 $('#p-prev').addEventListener('click', prevTrack);
