@@ -29,6 +29,12 @@ const PRODUCTS = [
     tags: ["PWA", "离线可用", "亲子共学"],
     href: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/eyes/`,
   },
+  {
+    name: "量化罗盘",
+    desc: "ETF 因子轮动、行业概念板块强度、涨跌家数与资讯面，收盘后更新一版快照，打开就能看盘。",
+    tags: ["看盘", "因子轮动", "收盘快照"],
+    href: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/quant/`,
+  },
 ];
 
 export default function Page() {
