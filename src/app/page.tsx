@@ -126,6 +126,23 @@ export default function Page() {
                   </span>
                 ))}
               </div>
+              {p.tags.includes("PWA") && (
+                <div className="mt-5 border-l-2 border-phos/50 bg-phos/[0.05] px-3.5 py-3">
+                  <p className="font-mono text-[10px] tracking-[0.25em] text-phos">
+                    装到手机桌面
+                  </p>
+                  <div className="mt-2 space-y-1.5 text-[12px] leading-relaxed text-mist">
+                    <p>
+                      <span className="mr-2 inline-block w-8 font-mono text-paper">苹果</span>
+                      Safari → 底部「分享」→「添加到主屏幕」
+                    </p>
+                    <p>
+                      <span className="mr-2 inline-block w-8 font-mono text-paper">安卓</span>
+                      Chrome → 右上角「⋮」→「添加到主屏幕」
+                    </p>
+                  </div>
+                </div>
+              )}
               <span className="mt-5 font-mono text-xs tracking-wider text-phos">打开应用 {"\u2192"}</span>
             </a>
           ))}
