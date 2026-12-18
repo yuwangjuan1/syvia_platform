@@ -1,5 +1,5 @@
 /* 小耳朵 · Service Worker */
-const CACHE = 'kids-audio-v18';
+const CACHE = 'kids-audio-v19';
 const CORE = ['./', './index.html', './manifest.json',
   './icons/icon-192.png?v=3', './icons/icon-512.png?v=3', './icons/mushroom-256.png',
   './icons/apple-touch-icon.png?v=3', './icons/icon-maskable-512.png?v=3'];
