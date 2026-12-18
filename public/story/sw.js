@@ -1,8 +1,8 @@
 /* 小耳朵 · Service Worker */
-const CACHE = 'kids-audio-v16';
+const CACHE = 'kids-audio-v17';
 const CORE = ['./', './index.html', './manifest.json',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/mushroom-256.png',
-  './icons/apple-touch-icon.png', './icons/icon-maskable-512.png'];
+  './icons/icon-192.png?v=2', './icons/icon-512.png?v=2', './icons/mushroom-256.png',
+  './icons/apple-touch-icon.png?v=2', './icons/icon-maskable-512.png?v=2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
